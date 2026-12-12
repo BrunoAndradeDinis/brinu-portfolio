@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createLimiter } from '../server/contact/limits.ts';
 import { buildConfirmation, buildNotice } from '../server/contact/mail.ts';
+import { createResend } from '../server/contact/resend.ts';
 
 const OWNER = 'owner@example.com';
 const RECORDED = JSON.parse(readFileSync(new URL('./fixtures/contact-mail.json', import.meta.url), 'utf8'));
@@ -106,4 +107,31 @@ test('confirmation matches the recorded script output', () => {
     const { subject, text, html } = buildConfirmation(brief, locale);
     assert.deepEqual({ subject, text, html }, confirmation, name);
   }
+});
+
+const hangingFetch = (_url, init) =>
+  new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)));
+
+test('resend client posts the payload with the key', async () => {
+  const calls = [];
+  const send = createResend('re_secret', async (url, init) => {
+    calls.push({ url, init });
+    return new Response('{"id":"1"}');
+  });
+  const payload = buildConfirmation(RECORDED.en.brief, 'en');
+  await send(payload, 1000);
+  const [{ url, init }] = calls;
+  assert.equal(url, 'https://api.resend.com/emails');
+  assert.equal(init.method, 'POST');
+  assert.deepEqual(init.headers, { Authorization: 'Bearer re_secret', 'Content-Type': 'application/json' });
+  assert.deepEqual(JSON.parse(init.body), payload);
+});
+
+test('resend client failures name the reason and nothing else', async () => {
+  const payload = buildConfirmation(RECORDED.en.brief, 'en');
+  const failWith = (fetchImpl) => createResend('re_secret', fetchImpl)(payload, 20).then(() => 'sent', (error) => error.message);
+  assert.equal(await failWith(async () => new Response('{"message":"ana@example.com"}', { status: 429 })), 'http 429');
+  assert.equal(await failWith(async () => new Response('', { status: 500 })), 'http 500');
+  assert.equal(await failWith(async () => Promise.reject(new TypeError('re_secret ana@example.com'))), 'network');
+  assert.equal(await failWith(hangingFetch), 'timeout');
 });
