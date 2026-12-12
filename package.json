@@ -10,6 +10,7 @@
     "dev": "astro dev",
     "start": "astro dev",
     "build": "astro build",
+    "build:contact": "vite build --config server/contact/vite.config.ts",
     "preview": "astro preview",
     "check": "astro check",
     "test": "npm run build && node --test --test-concurrency=1 tests/*.test.mjs",
