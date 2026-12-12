@@ -792,7 +792,7 @@ export const ptBrDict: TranslationSchema = {
   footer: {
     sectionAria: 'Rodapé do Portfólio e Encerramento',
     ticker:
-      '• SEE YOU GITHUB COWBOY • 2026 BRINU.DEV • FRANCA / SP • DESENVOLVEDOR FRONTEND & FULL STACK • SISTEMAS WEB SOB MEDIDA •',
+      '• SEE YOU GITHUB COWBOY • 2026 BRINU.XYZ • FRANCA / SP • DESENVOLVEDOR FRONTEND & FULL STACK • SISTEMAS WEB SOB MEDIDA •',
     backToTop: 'VOLTAR AO TOPO',
     backToTopAria: 'Voltar ao topo da página',
     copyright: '© 2026 BRUNO DE ANDRADE DINIS (BRINU) // TODOS OS DIREITOS RESERVADOS.',
@@ -1250,7 +1250,7 @@ export const enDict = {
   footer: {
     sectionAria: 'Portfolio Footer and Sign-off',
     ticker:
-      '• SEE YOU GITHUB COWBOY • 2026 BRINU.DEV • FRANCA / SP • FRONTEND & FULL STACK DEVELOPER • CUSTOM WEB SYSTEMS •',
+      '• SEE YOU GITHUB COWBOY • 2026 BRINU.XYZ • FRANCA / SP • FRONTEND & FULL STACK DEVELOPER • CUSTOM WEB SYSTEMS •',
     backToTop: 'BACK TO TOP',
     backToTopAria: 'Back to top of the page',
     copyright: '© 2026 BRUNO DE ANDRADE DINIS (BRINU) // ALL RIGHTS RESERVED.',
