@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { buildResume } from '../src/data/resume.ts';
 import { DICTIONARIES } from '../src/i18n/dictionaries.ts';
+import { runCommand } from '../src/utils/terminal/commands.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const DIST = join(ROOT, 'dist');
@@ -37,6 +38,9 @@ test('public places show the domain address', () => {
   for (const locale of ['pt-br', 'en']) {
     assert.equal(DICTIONARIES[locale].dispatch.statusValue, ADDRESS);
     assert.ok(buildResume(locale).includes(ADDRESS));
+    const terminal = JSON.stringify(runCommand('contact', locale));
+    assert.deepEqual([...new Set(terminal.match(/[\w.]+@[\w.]+\w/g))], [ADDRESS]);
+    assert.ok(terminal.includes(`mailto:${ADDRESS}`));
   }
 });
 
