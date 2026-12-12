@@ -1,6 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createLimiter } from '../server/contact/limits.ts';
+import { buildConfirmation, buildNotice } from '../server/contact/mail.ts';
+
+const OWNER = 'owner@example.com';
+const RECORDED = JSON.parse(readFileSync(new URL('./fixtures/contact-mail.json', import.meta.url), 'utf8'));
 
 const HOUR = 3_600_000;
 const NOON = Date.UTC(2026, 11, 12, 12);
@@ -65,4 +70,40 @@ test('a new limiter starts empty', () => {
   for (let i = 0; i < 3; i += 1) before.reserve('ana@example.com', '10.0.0.1');
   assert.equal(before.reserve('ana@example.com', '10.0.0.1'), null);
   assert.ok(clockedLimiter().reserve('ana@example.com', '10.0.0.1'));
+});
+
+test('notice goes to the inbox with the owner in bcc and the visitor as reply-to', () => {
+  const { brief, locale } = RECORDED['pt-br'];
+  const notice = buildNotice(brief, locale, false, OWNER);
+  assert.equal(notice.from, 'Formulário brinu.xyz <site@brinu.xyz>');
+  assert.deepEqual(notice.to, ['contato@brinu.xyz']);
+  assert.deepEqual(notice.bcc, [OWNER]);
+  assert.equal(notice.reply_to, 'ana@example.com');
+  const { bcc, ...visible } = notice;
+  assert.doesNotMatch(JSON.stringify(visible), /owner@example\.com/, 'a reply-all never reaches the owner address');
+});
+
+test('notice matches the recorded script output', () => {
+  for (const [name, { brief, locale, flagged, notice }] of Object.entries(RECORDED)) {
+    const { subject, text } = buildNotice(brief, locale, flagged, OWNER);
+    assert.deepEqual({ subject, text }, notice, name);
+  }
+});
+
+test('confirmation is sent from and replies to contato', () => {
+  const { brief, locale } = RECORDED.en;
+  const mail = buildConfirmation(brief, locale);
+  assert.equal(mail.from, 'Brinu // Bruno Dinis <contato@brinu.xyz>');
+  assert.equal(mail.reply_to, 'contato@brinu.xyz');
+  assert.deepEqual(mail.to, ['ana@example.com']);
+  assert.equal(mail.bcc, undefined);
+});
+
+test('confirmation matches the recorded script output', () => {
+  const recorded = Object.entries(RECORDED).filter(([, sample]) => sample.confirmation);
+  assert.equal(recorded.length, 6);
+  for (const [name, { brief, locale, confirmation }] of recorded) {
+    const { subject, text, html } = buildConfirmation(brief, locale);
+    assert.deepEqual({ subject, text, html }, confirmation, name);
+  }
 });
