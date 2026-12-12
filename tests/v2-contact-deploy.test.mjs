@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
+import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createContactServer } from '../server/contact/handler.ts';
@@ -133,4 +133,82 @@ test('caddy replaces a forged client address', async (t) => {
     codes.push((await answer.json()).code ?? 'ok');
   }
   assert.deepEqual(codes, ['ok', 'ok', 'ok', 'ok', 'ok', 'rate-limited']);
+});
+
+function writeStub(dir, name, body) {
+  mkdirSync(join(dir, 'bin'), { recursive: true });
+  writeFileSync(join(dir, 'bin', name), `#!/usr/bin/env bash\necho "${name} $*" >> "${dir}/calls"\n${body}\n`, { mode: 0o755 });
+}
+
+function installService(t) {
+  const dir = temporaryFolder(t);
+  for (const path of ['etc/apt/sources.list.d', 'etc/apt/apt.conf.d', 'etc/systemd/system', 'etc/sudoers.d', 'usr/share/keyrings', 'var/www/brinu']) {
+    mkdirSync(join(dir, path), { recursive: true });
+  }
+  for (const name of ['apt-get', 'systemctl', 'chown']) writeStub(dir, name, '');
+  writeStub(dir, 'curl', 'echo key');
+  writeStub(dir, 'gpg', 'cat > "${@: -1}"');
+  writeStub(dir, 'install', 'args=(); while (($#)); do case "$1" in -o | -g) shift ;; *) args+=("$1") ;; esac; shift; done; exec /usr/bin/install "${args[@]}"');
+  const script = read('deploy/contact-service.sh')
+    .replace('$EUID -ne 0', '0 -ne 0')
+    .replace(/(?<=[\s"=>])\/(etc|usr\/share|var\/www)\//g, `${dir}/$1/`);
+  mkdirSync(join(dir, 'deploy'));
+  writeFileSync(join(dir, 'deploy/contact-service.sh'), script);
+  writeFileSync(join(dir, 'deploy/rollback.sh'), read('deploy/rollback.sh'));
+  const run = () =>
+    execFileSync('bash', [join(dir, 'deploy/contact-service.sh')], {
+      env: { ...process.env, PATH: `${dir}/bin:${process.env.PATH}:/usr/sbin` },
+      stdio: 'pipe',
+    });
+  run();
+  return { dir, run, unit: readFileSync(join(dir, 'etc/systemd/system/brinu-contact.service'), 'utf8'), calls: () => readFileSync(join(dir, 'calls'), 'utf8') };
+}
+
+test('service binds loopback and the unit is unprivileged', async (t) => {
+  const { dir, unit } = installService(t);
+  assert.match(unit, /^DynamicUser=yes$/m);
+  assert.doesNotMatch(unit, /^(User|Group|AmbientCapabilities)=/m);
+  const verifiable = join(dir, 'brinu-contact.service');
+  writeFileSync(verifiable, unit.replace('/usr/bin/node', process.execPath));
+  const verified = spawnSync('systemd-analyze', ['verify', '--man=no', verifiable], { encoding: 'utf8' });
+  assert.doesNotMatch(verified.stderr, /brinu-contact/);
+
+  const port = await freePort();
+  const child = spawn(process.execPath, [join(ROOT, 'server/contact/main.ts')], {
+    env: { RESEND_API_KEY: 're_secret', OWNER_EMAIL: 'owner@example.com', PORT: String(port) },
+  });
+  t.after(() => child.kill());
+  await until(() => fetch(`http://127.0.0.1:${port}/api/contact`));
+  const external = Object.values(networkInterfaces()).flat().find((net) => net.family === 'IPv4' && !net.internal);
+  assert.ok(external, 'this check needs a non-loopback address');
+  await assert.rejects(fetch(`http://${external.address}:${port}/api/contact`));
+});
+
+test('unit restarts without a limit and is enabled at boot', (t) => {
+  const { unit, calls } = installService(t);
+  const [head, service, install] = unit.split(/^\[(?:Service|Install)\]$/m);
+  assert.match(head, /^StartLimitIntervalSec=0$/m);
+  assert.match(service, /^Restart=always$/m);
+  assert.match(service, /^RestartSec=5$/m);
+  assert.match(install, /^WantedBy=multi-user\.target$/m);
+  assert.match(calls(), /^systemctl enable brinu-contact$/m);
+});
+
+test('deploy user can only restart the contact service', (t) => {
+  const { dir } = installService(t);
+  const file = join(dir, 'etc/sudoers.d/brinu-contact');
+  assert.equal(readFileSync(file, 'utf8'), 'deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart brinu-contact\n');
+  assert.equal(statSync(file).mode & 0o777, 0o440);
+  assert.doesNotMatch(read('deploy/bootstrap.sh'), /sudoers|usermod/);
+});
+
+test('running the installer again keeps the key', (t) => {
+  const { dir, run } = installService(t);
+  const file = join(dir, 'etc/brinu-contact.env');
+  assert.equal(readFileSync(file, 'utf8'), 'RESEND_API_KEY=\nOWNER_EMAIL=\n');
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  writeFileSync(file, 'RESEND_API_KEY=kept\nOWNER_EMAIL=kept\n');
+  run();
+  assert.equal(readFileSync(file, 'utf8'), 'RESEND_API_KEY=kept\nOWNER_EMAIL=kept\n');
+  assert.equal(statSync(file).mode & 0o777, 0o600);
 });

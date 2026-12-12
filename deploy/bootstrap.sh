@@ -36,7 +36,7 @@ chown "$DEPLOY_USER:$DEPLOY_USER" "/home/$DEPLOY_USER/.ssh/authorized_keys"
 chmod 600 "/home/$DEPLOY_USER/.ssh/authorized_keys"
 
 install -d -m 755 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$SITE_ROOT" "$SITE_ROOT/releases"
-install -m 755 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$SCRIPT_DIR/rollback.sh" "$SITE_ROOT/rollback.sh"
+"$SCRIPT_DIR/contact-service.sh"
 
 cat > /etc/ssh/sshd_config.d/10-hardening.conf <<'EOF'
 PasswordAuthentication no
