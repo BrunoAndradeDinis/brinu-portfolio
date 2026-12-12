@@ -35,6 +35,8 @@ jobs:
 
       - run: npm run build
 
+      - run: npm run build:contact
+
       - name: Configure SSH
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -57,13 +59,39 @@ jobs:
             --link-dest="${SITE_ROOT}/current/" \
             -e "$ssh_cmd" dist/ "${target}:${release}/"
 
-          $ssh_cmd "$target" bash -s -- "$SITE_ROOT" "$release" "$KEEP_RELEASES" <<'EOF'
+          rsync -az --chmod=F644 -e "$ssh_cmd" dist-contact/contact.mjs "${target}:${SITE_ROOT}/contact/${GITHUB_SHA}.mjs"
+
+          $ssh_cmd "$target" bash -s -- "$SITE_ROOT" "$GITHUB_SHA" "$KEEP_RELEASES" <<'EOF'
           set -euo pipefail
-          root="$1"; release="$2"; keep="$3"
+          root="$1"; sha="$2"; keep="$3"
+          release="$root/releases/$sha"; contact="$root/contact"
+
+          use_service() {
+            ln -sfn "$1" "$contact/current.tmp" &&
+              mv -T "$contact/current.tmp" "$contact/current.mjs" &&
+              sudo systemctl restart brinu-contact </dev/null
+          }
+          service_answers() {
+            [[ "$(curl -s --max-time 2 --retry 10 --retry-delay 1 --retry-max-time 10 --retry-connrefused \
+              -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8787/api/contact)" == '{"ok":false,"code":"invalid"}' ]]
+          }
+
+          previous="$(readlink "$contact/current.mjs" || true)"
+          if ! { use_service "$contact/$sha.mjs" && service_answers; }; then
+            echo "The contact service did not answer. The site stays on the current release." >&2
+            [[ -z "$previous" ]] || use_service "$previous"
+            # A release that never went live must not be a rollback target.
+            [[ "$(readlink "$root/current")" == "$release" ]] || rm -rf "$release"
+            exit 1
+          fi
+
           touch "$release"
           ln -sfn "$release" "$root/current.tmp"
           mv -T "$root/current.tmp" "$root/current"
           ls -1dt "$root"/releases/*/ | tail -n +"$((keep + 1))" | xargs -r rm -rf
+          for service in "$contact"/*.mjs; do
+            [[ -L "$service" || -d "$root/releases/$(basename "$service" .mjs)" ]] || rm -f "$service"
+          done
           EOF
 
       - name: Smoke test
@@ -72,3 +100,4 @@ jobs:
             curl -fsS -o /dev/null -w "%{http_code} $path\n" "https://brinu.xyz$path"
           done
           test "$(curl -s -o /dev/null -w '%{http_code}' https://brinu.xyz/nao-existe)" = 404
+          test "$(curl -s -H 'Content-Type: application/json' -d '{}' https://brinu.xyz/api/contact)" = '{"ok":false,"code":"invalid"}'
