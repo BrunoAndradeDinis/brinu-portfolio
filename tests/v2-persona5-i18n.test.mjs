@@ -149,7 +149,7 @@ test('C1: profile.ts exports canonical Franca / SP and official contact metadata
   assert.equal(PROFILE.location.label, 'Franca / SP');
   assert.equal(PROFILE.location.remoteLabel['pt-br'], 'Franca / SP • Remoto');
   assert.equal(PROFILE.location.remoteLabel.en, 'Franca / SP • Remote');
-  assert.equal(PROFILE.email, 'bruno.a.dinis96@gmail.com');
+  assert.equal(PROFILE.email, 'contato@brinu.xyz');
   assert.equal(PROFILE.linkedin.handle, '/in/bruno-de-andrade-dinis');
   assert.equal(
     PROFILE.linkedin.url,
@@ -207,7 +207,7 @@ test('C3: Hero, Contact, Footer, /whoami, and telemetry reference canonical prof
 
   const homeHtml = await page.content();
   assert.ok(homeHtml.includes('Franca / SP'));
-  assert.ok(homeHtml.includes('bruno.a.dinis96@gmail.com'));
+  assert.ok(homeHtml.includes('contato@brinu.xyz'));
   assert.ok(homeHtml.includes('https://www.linkedin.com/in/bruno-de-andrade-dinis'));
   assert.ok(homeHtml.includes('/in/bruno-de-andrade-dinis'));
   assert.ok(homeHtml.includes('https://github.com/BrunoAndradeDinis'));

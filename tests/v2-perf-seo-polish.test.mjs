@@ -115,7 +115,7 @@ test('T2a: buildPersonJsonLd exports canonical Schema.org Person with Franca / S
   assert.equal(jsonLd.name, 'Bruno de Andrade Dinis');
   assert.equal(jsonLd.alternateName, 'Brinu');
   assert.equal('birthDate' in jsonLd, false);
-  assert.equal(jsonLd.email, 'bruno.a.dinis96@gmail.com');
+  assert.equal(jsonLd.email, 'contato@brinu.xyz');
   assert.equal(jsonLd.address['@type'], 'PostalAddress');
   assert.equal(jsonLd.address.addressLocality, 'Franca');
   assert.equal(jsonLd.address.addressRegion, 'SP');
@@ -202,7 +202,7 @@ test('C5: #profile-jsonld exposes valid Schema.org Person JSON-LD with Franca / 
   assert.equal(parsed['@type'], 'Person');
   assert.equal(parsed.name, 'Bruno de Andrade Dinis');
   assert.equal(parsed.alternateName, 'Brinu');
-  assert.equal(parsed.email, 'bruno.a.dinis96@gmail.com');
+  assert.equal(parsed.email, 'contato@brinu.xyz');
   assert.equal(parsed.address.addressLocality, 'Franca');
   assert.equal(parsed.address.addressRegion, 'SP');
   assert.equal(parsed.address.addressCountry, 'BR');
