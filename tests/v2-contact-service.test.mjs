@@ -524,6 +524,30 @@ test('bundle runs alone and listens only on loopback', async (t) => {
   if (external) await assert.rejects(ask(external.address), 'the service answers outside loopback');
 });
 
+test('a restart lets the brief being sent finish', async (t) => {
+  const port = await freePort();
+  const slowResend = 'data:text/javascript,globalThis.fetch = async () => { await new Promise((done) => setTimeout(done, 400)); return new Response("{}"); };';
+  const child = spawn(process.execPath, ['--import', slowResend, join(ROOT, 'server/contact/main.ts')], {
+    env: { RESEND_API_KEY: 're_secret', OWNER_EMAIL: OWNER, PORT: String(port) },
+  });
+  t.after(() => child.kill('SIGKILL'));
+  let output = '';
+  child.stdout.on('data', (chunk) => (output += chunk));
+  const exited = once(child, 'exit');
+  const send = (body) => fetch(`http://127.0.0.1:${port}/api/contact`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+  for (let i = 0; i < 50; i += 1) {
+    if (await send('{}').catch(() => null)) break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+
+  const pending = send(JSON.stringify(VALID));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  child.kill('SIGTERM');
+  assert.deepEqual(await (await pending).json(), { ok: true });
+  assert.deepEqual(await exited, [0, null]);
+  assert.match(output, /"outcome":"sent"/);
+});
+
 test('missing variable stops the service by name', (t) => {
   const cwd = bundleOutsideTheRepo(t);
   const full = { RESEND_API_KEY: 're_secret', OWNER_EMAIL: OWNER };
