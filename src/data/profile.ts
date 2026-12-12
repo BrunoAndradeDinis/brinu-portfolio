@@ -32,7 +32,7 @@ export interface ProfileContract {
     readonly 'pt-br': string;
     readonly en: string;
   };
-  readonly email: 'bruno.a.dinis96@gmail.com';
+  readonly email: 'contato@brinu.xyz';
   readonly github: {
     readonly handle: '@BrunoAndradeDinis';
     readonly url: 'https://github.com/BrunoAndradeDinis';
@@ -77,7 +77,7 @@ export const PROFILE = {
     'pt-br': 'Brinu!',
     en: 'Brinu!',
   },
-  email: 'bruno.a.dinis96@gmail.com',
+  email: 'contato@brinu.xyz',
   github: {
     handle: '@BrunoAndradeDinis',
     url: 'https://github.com/BrunoAndradeDinis',

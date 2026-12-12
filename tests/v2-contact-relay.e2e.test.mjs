@@ -457,6 +457,6 @@ test('service down keeps the form and offers contato by mail', async () => {
   assert.equal(await page.inputValue('#dispatch-message'), 'Preciso de um painel administrativo completo.');
   const mailto = new URL(await page.locator('[data-dispatch-fallback] a').getAttribute('href'));
   assert.equal(mailto.protocol, 'mailto:');
-  assert.equal(mailto.pathname, PT.statusValue);
+  assert.equal(mailto.pathname, 'contato@brinu.xyz');
   await context.close();
 });
