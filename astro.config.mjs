@@ -21,7 +21,7 @@ export default defineConfig({
         "img-src 'self' data:",
         "font-src 'self'",
         "media-src 'self'",
-        "connect-src 'self' data: https://script.google.com https://script.googleusercontent.com",
+        "connect-src 'self' data:",
         "object-src 'none'",
         "base-uri 'self'",
         "form-action 'self'",

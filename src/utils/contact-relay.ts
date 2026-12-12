@@ -33,9 +33,8 @@ export async function sendBrief({
   try {
     const response = await fetchImpl(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...brief, website: honeypot, locale }),
-      redirect: 'follow',
       signal: controller.signal,
     });
     if (!response.ok) return { ok: false, code: 'http' };
