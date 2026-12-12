@@ -40,7 +40,11 @@ brinu.xyz {
 	}
 	header @media Cache-Control "public, max-age=2592000, stale-while-revalidate=86400"
 
+	header /api/contact Cache-Control "no-store"
+
 	header ?Cache-Control "public, max-age=604800"
+
+	reverse_proxy /api/contact 127.0.0.1:8787
 
 	file_server
 
