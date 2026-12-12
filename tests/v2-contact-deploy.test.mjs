@@ -253,3 +253,67 @@ test('rollback switches the service of the target release', (t) => {
   rollback('new');
   assert.deepEqual([vm.site(), vm.service()], ['new', 'new']);
 });
+
+const INVALID = '{"ok":false,"code":"invalid"}';
+const workflow = () => read('.github/workflows/deploy.yml');
+const dedent = (block) => block.replace(/^ {10}/gm, '');
+
+function deployCommit(vm, sha, service) {
+  mkdirSync(join(vm.root, 'releases', sha), { recursive: true });
+  writeFileSync(join(vm.root, 'contact', `${sha}.mjs`), service);
+  writeStub(vm.dir, 'curl', `grep -q good "${vm.root}/contact/current.mjs" && [[ "$*" == *http://127.0.0.1:8787/api/contact* ]] && printf '%s' '${INVALID}'`);
+  const remote = dedent(workflow().match(/<<'EOF'\n([\s\S]*?\n) {10}EOF\n/)[1]);
+  return spawnSync('bash', ['-s', '--', vm.root, sha, '2'], { input: remote, env: vm.env, encoding: 'utf8' });
+}
+
+test('workflow publishes the service of the commit and smoke tests it', (t) => {
+  const steps = workflow();
+  assert.ok(steps.includes('npm run build:contact'));
+  assert.ok(steps.indexOf('npm run build:contact') < steps.indexOf('Configure SSH'));
+  assert.match(steps, /rsync .* dist-contact\/contact\.mjs "\$\{target\}:\$\{SITE_ROOT\}\/contact\/\$\{GITHUB_SHA\}\.mjs"/);
+
+  const vm = releasedSite(t, [{ sha: 'b', service: 'good' }, { sha: 'a', service: 'good' }]);
+  writeStub(vm.dir, 'sudo', `readlink "${vm.root}/current" >> "${vm.dir}/site-at-restart"`);
+  const { status, stderr } = deployCommit(vm, 'c', 'good');
+  assert.equal(status, 0, stderr);
+  assert.deepEqual([vm.site(), vm.service()], ['c', 'c']);
+  assert.match(vm.calls(), /^sudo systemctl restart brinu-contact\ncurl /);
+  assert.match(readFileSync(join(vm.dir, 'site-at-restart'), 'utf8'), /releases\/b\n$/, 'the site switches after the service');
+  assert.deepEqual(readdirSync(join(vm.root, 'releases')).sort(), ['b', 'c']);
+  assert.deepEqual(readdirSync(join(vm.root, 'contact')).sort(), ['b.mjs', 'c.mjs', 'current.mjs']);
+
+  const smoke = dedent(steps.slice(steps.indexOf('- name: Smoke test')).split('run: |\n')[1]);
+  const smokeWith = (reply) => {
+    writeStub(vm.dir, 'curl', `case "$*" in *nao-existe*) printf 404 ;; *https://brinu.xyz/api/contact*) printf '%s' '${reply}' ;; esac`);
+    return spawnSync('bash', ['-e', '-c', smoke], { env: vm.env }).status;
+  };
+  assert.equal(smokeWith(INVALID), 0);
+  assert.notEqual(smokeWith(''), 0);
+  assert.notEqual(smokeWith('{"ok":true}'), 0);
+});
+
+test('workflow keeps the site when the new service does not answer', (t) => {
+  const vm = releasedSite(t, [{ sha: 'b', service: 'good' }, { sha: 'a' }]);
+  const failed = deployCommit(vm, 'c', 'broken');
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /contact service did not answer/);
+  assert.deepEqual([vm.site(), vm.service()], ['b', 'b']);
+  assert.equal(vm.calls().match(/sudo systemctl restart brinu-contact/g).length, 2, 'the previous service is started again');
+  assert.deepEqual(readdirSync(join(vm.root, 'releases')).sort(), ['a', 'b'], 'the failed release is no rollback target');
+
+  const first = releasedSite(t, [{ sha: 'a' }]);
+  assert.equal(deployCommit(first, 'b', 'broken').status, 1);
+  assert.equal(first.site(), 'a');
+
+  const again = releasedSite(t, [{ sha: 'a', service: 'good' }]);
+  assert.equal(deployCommit(again, 'a', 'broken').status, 1);
+  assert.ok(existsSync(join(again.root, 'releases/a')), 'the live release is never removed');
+});
+
+test('workflow pruning keeps the service of every kept release', (t) => {
+  const vm = releasedSite(t, ['e', 'd', 'c', 'b'].map((sha) => ({ sha, service: 'good' })));
+  assert.equal(deployCommit(vm, 'f', 'good').status, 0);
+  assert.deepEqual(readdirSync(join(vm.root, 'releases')).sort(), ['e', 'f']);
+  assert.deepEqual(readdirSync(join(vm.root, 'contact')).sort(), ['current.mjs', 'e.mjs', 'f.mjs']);
+  assert.equal(vm.service(), 'f');
+});
