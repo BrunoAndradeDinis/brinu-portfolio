@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 
 const { DICTIONARIES } = await import('../src/i18n/dictionaries.ts');
 const { CONTACT_ENDPOINT } = await import('../src/data/contact-brief.ts');
+const CONTACT_ROUTE = `**${CONTACT_ENDPOINT}`;
 const PT = DICTIONARIES['pt-br'].dispatch;
 const EN = DICTIONARIES.en.dispatch;
 const ZERO_WIDTH = String.fromCharCode(0x200b);
@@ -46,8 +47,8 @@ after(async () => {
 });
 
 async function relayReplies(context, body, status = 200) {
-  await context.unroute(CONTACT_ENDPOINT);
-  await context.route(CONTACT_ENDPOINT, (route) =>
+  await context.unroute(CONTACT_ROUTE);
+  await context.route(CONTACT_ROUTE, (route) =>
     route.fulfill({ status, headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'application/json', body: JSON.stringify(body) })
   );
 }
@@ -672,8 +673,8 @@ test('unchecking the whatsapp preference makes the number optional again', async
 test('the whatsapp preference reaches the relay payload', async () => {
   const { context, page } = await openForm();
   let payload = null;
-  await context.unroute(CONTACT_ENDPOINT);
-  await context.route(CONTACT_ENDPOINT, (route) => {
+  await context.unroute(CONTACT_ROUTE);
+  await context.route(CONTACT_ROUTE, (route) => {
     payload = JSON.parse(route.request().postData());
     return route.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'application/json', body: '{"ok":true}' });
   });

@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import { chromium } from 'playwright';
+import { createContactServer } from '../server/contact/handler.ts';
+import { createLimiter } from '../server/contact/limits.ts';
 
 const { DICTIONARIES } = await import('../src/i18n/dictionaries.ts');
 const { CONTACT_ENDPOINT } = await import('../src/data/contact-brief.ts');
@@ -51,7 +53,7 @@ async function openForm({ locale = 'pt-br', width = 1440, height = 900, timezone
   await context.addInitScript((loc) => window.localStorage.setItem('brinu_locale', loc), locale);
   const requests = [];
   let handler = relay;
-  await context.route(CONTACT_ENDPOINT, (route) => {
+  await context.route(`**${CONTACT_ENDPOINT}`, (route) => {
     requests.push(route.request());
     return handler(route);
   });
@@ -156,7 +158,7 @@ test('confirmed send shows the success toast and receipt', async () => {
   assert.equal(requests.length, 1);
   const request = requests[0];
   assert.equal(request.method(), 'POST');
-  assert.equal(request.headers()['content-type'], 'text/plain;charset=utf-8');
+  assert.equal(request.headers()['content-type'], 'application/json');
   assert.deepEqual(JSON.parse(request.postData()), {
     name: 'Ana Souza',
     company: 'Acme',
@@ -414,4 +416,47 @@ test('whatsapp preference changes the success toast and receipt copy', async () 
     assert.equal(payload.preferWhatsapp, true);
     await context.close();
   }
+});
+
+test('form posts json to the own endpoint', async (t) => {
+  const sent = [];
+  const service = createContactServer({ send: async (mail) => void sent.push(mail), limiter: createLimiter(), ownerEmail: 'owner@example.com', log: () => {} });
+  await new Promise((resolve) => service.listen(0, '127.0.0.1', resolve));
+  t.after(() => service.close());
+
+  const { context, page, requests } = await openForm({
+    relay: async (route) => {
+      const request = route.request();
+      const answer = await fetch(`http://127.0.0.1:${service.address().port}/api/contact`, {
+        method: request.method(),
+        headers: { 'Content-Type': request.headers()['content-type'] },
+        body: request.postData(),
+      });
+      await route.fulfill({ status: answer.status, contentType: 'application/json', body: await answer.text() });
+    },
+  });
+  await fillValid(page);
+  await submit(page);
+  await page.waitForSelector('[data-dispatch-receipt]');
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url(), `${baseUrl}/api/contact`);
+  assert.equal(requests[0].method(), 'POST');
+  assert.equal(requests[0].headers()['content-type'], 'application/json');
+  assert.deepEqual(sent.map((mail) => mail.subject), ['Nova proposta: Ana Souza // Acme', '[Brinu] Transmissão confirmada: recebi sua proposta']);
+  await context.close();
+});
+
+test('service down keeps the form and offers contato by mail', async () => {
+  const { context, page } = await openForm({ relay: (route) => route.fulfill({ status: 502, body: '' }) });
+  await fillValid(page);
+  await submit(page);
+  assert.deepEqual(await toastText(page, 'error'), { title: PT.toastErrorTitle, description: PT.toastErrorBody });
+  assert.equal(await page.locator('[data-dispatch-receipt]').count(), 0);
+  assert.equal(await page.inputValue('#dispatch-name'), 'Ana Souza');
+  assert.equal(await page.inputValue('#dispatch-email'), 'ana@acme.com');
+  assert.equal(await page.inputValue('#dispatch-message'), 'Preciso de um painel administrativo completo.');
+  const mailto = new URL(await page.locator('[data-dispatch-fallback] a').getAttribute('href'));
+  assert.equal(mailto.protocol, 'mailto:');
+  assert.equal(mailto.pathname, PT.statusValue);
+  await context.close();
 });
