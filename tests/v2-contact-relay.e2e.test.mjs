@@ -222,14 +222,17 @@ test('failed sends keep the form and offer the mail backup', async () => {
 });
 
 test('rate-limited answer shows the limit toast', async () => {
-  const { context, page } = await openForm({ relay: (route) => route.fulfill(json({ ok: false, code: 'rate-limited' })) });
-  await fillValid(page);
-  await submit(page);
-  const text = await toastText(page, 'error');
-  assert.deepEqual(text, { title: PT.toastRateLimitedTitle, description: PT.toastRateLimitedBody });
-  assert.notEqual(text.title, PT.toastErrorTitle);
-  assert.equal(await page.locator('[data-dispatch-fallback]').count(), 1);
-  await context.close();
+  for (const [locale, title, description] of [
+    ['pt-br', 'LIMITE DE ENVIOS ATINGIDO', 'Muitos envios recentes. Tente mais tarde ou use o e-mail abaixo.'],
+    ['en', 'SEND LIMIT REACHED', 'Too many recent sends. Try again later or use the e-mail link below.'],
+  ]) {
+    const { context, page } = await openForm({ locale, relay: (route) => route.fulfill(json({ ok: false, code: 'rate-limited' })) });
+    await fillValid(page);
+    await submit(page);
+    assert.deepEqual(await toastText(page, 'error'), { title, description });
+    assert.equal(await page.locator('[data-dispatch-fallback]').count(), 1);
+    await context.close();
+  }
 });
 
 function contrastScript(node) {
