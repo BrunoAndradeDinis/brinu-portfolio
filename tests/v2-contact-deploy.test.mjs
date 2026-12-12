@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createContactServer } from '../server/contact/handler.ts';
 import { createLimiter } from '../server/contact/limits.ts';
@@ -211,4 +211,45 @@ test('running the installer again keeps the key', (t) => {
   run();
   assert.equal(readFileSync(file, 'utf8'), 'RESEND_API_KEY=kept\nOWNER_EMAIL=kept\n');
   assert.equal(statSync(file).mode & 0o777, 0o600);
+});
+
+function releasedSite(t, releases) {
+  const dir = temporaryFolder(t);
+  const root = join(dir, 'brinu');
+  mkdirSync(join(root, 'contact'), { recursive: true });
+  for (const [age, { sha, service }] of releases.entries()) {
+    mkdirSync(join(root, 'releases', sha), { recursive: true });
+    const time = new Date(Date.now() - (age + 1) * 60_000);
+    utimesSync(join(root, 'releases', sha), time, time);
+    if (service) writeFileSync(join(root, 'contact', `${sha}.mjs`), service);
+  }
+  symlinkSync(join(root, 'releases', releases[0].sha), join(root, 'current'));
+  if (releases[0].service) symlinkSync(join(root, 'contact', `${releases[0].sha}.mjs`), join(root, 'contact/current.mjs'));
+  writeStub(dir, 'sudo', '');
+  return {
+    dir,
+    root,
+    env: { ...process.env, PATH: `${dir}/bin:${process.env.PATH}` },
+    site: () => basename(readlinkSync(join(root, 'current'))),
+    service: () => basename(readlinkSync(join(root, 'contact/current.mjs')), '.mjs'),
+    calls: () => (existsSync(join(dir, 'calls')) ? readFileSync(join(dir, 'calls'), 'utf8') : ''),
+  };
+}
+
+test('rollback switches the service of the target release', (t) => {
+  const vm = releasedSite(t, [{ sha: 'new', service: 'good' }, { sha: 'old', service: 'good' }, { sha: 'before' }]);
+  const script = join(vm.dir, 'rollback.sh');
+  writeFileSync(script, read('deploy/rollback.sh').replace('/var/www/brinu', vm.root));
+  const rollback = (...args) => execFileSync('bash', [script, ...args], { env: vm.env, stdio: 'pipe' });
+
+  rollback();
+  assert.deepEqual([vm.site(), vm.service()], ['old', 'old']);
+  assert.equal(vm.calls(), 'sudo systemctl restart brinu-contact\n');
+
+  rollback('before');
+  assert.deepEqual([vm.site(), vm.service()], ['before', 'old'], 'a release without a service leaves it alone');
+  assert.equal(vm.calls(), 'sudo systemctl restart brinu-contact\n');
+
+  rollback('new');
+  assert.deepEqual([vm.site(), vm.service()], ['new', 'new']);
 });
