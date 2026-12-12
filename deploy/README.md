@@ -72,6 +72,8 @@ Actions → Deploy → Run workflow. O último passo testa `/`, `/whoami/`, `/ro
 
 ## 7. Serviço de contato
 
+Esta seção cobre só a instalação. Funcionamento, alterações e solução de problemas: [`docs/resend.md`](../docs/resend.md).
+
 O domínio `brinu.xyz` precisa estar verificado no [Resend](https://resend.com) (São Paulo, envio e recebimento), com os registros na GoDaddy: TXT `resend._domainkey`, CNAME `send`, CNAME `rsend` e MX `@`. O SPF (`v=spf1 -all`) e o `_dmarc` da raiz ficam como estão: a entrega depende só do DKIM.
 
 1. Numa VM que já existe, instale o serviço e atualize o Caddy:
@@ -110,4 +112,4 @@ Limites, em memória: 3 envios por e-mail e 5 por IP a cada hora, 20 por dia (UT
 
 - Anote a validade do voucher da Magalu Cloud e crie um alerta de cobrança: depois dele a VM e o IP público passam a ser cobrados.
 - Ative a renovação automática do domínio na GoDaddy; a renovação do `.xyz` costuma custar mais que o primeiro ano.
-- Se o domínio mudar, atualize `deploy/Caddyfile`, o smoke test do workflow, `site` em `astro.config.mjs`, `public/robots.txt` e os endereços em `server/contact/mail.ts`.
+- Se o domínio mudar, atualize `deploy/Caddyfile`, o smoke test do workflow, `site` em `astro.config.mjs`, `public/robots.txt` e o que está em [`docs/resend.md`](../docs/resend.md#domínio).
