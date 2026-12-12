@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { networkInterfaces, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createContactServer } from '../server/contact/handler.ts';
 import { createLimiter } from '../server/contact/limits.ts';
 import { buildConfirmation, buildNotice } from '../server/contact/mail.ts';
@@ -453,5 +459,61 @@ test('service accepts every phone format the form accepts', async (t) => {
     const line = digits && `WhatsApp: (${digits.slice(0, 2)}) ${digits.slice(2, -4)}-${digits.slice(-4)}`;
     if (line) assert.ok(service.notices().at(-1).text.split('\n').includes(line), phone);
     else assert.doesNotMatch(service.notices().at(-1).text, /WhatsApp/);
+  }
+});
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+
+function bundleOutsideTheRepo(t) {
+  execFileSync('npm', ['run', 'build:contact'], { cwd: ROOT, stdio: 'ignore' });
+  assert.deepEqual(readdirSync(join(ROOT, 'dist-contact')), ['contact.mjs']);
+  const dir = mkdtempSync(join(tmpdir(), 'brinu-contact-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  copyFileSync(join(ROOT, 'dist-contact/contact.mjs'), join(dir, 'contact.mjs'));
+  return dir;
+}
+
+async function freePort() {
+  const probe = createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = probe.address();
+  probe.close();
+  await once(probe, 'close');
+  return port;
+}
+
+test('bundle runs alone and listens only on loopback', async (t) => {
+  const cwd = bundleOutsideTheRepo(t);
+  const port = await freePort();
+  const child = spawn(process.execPath, ['contact.mjs'], {
+    cwd,
+    env: { RESEND_API_KEY: 're_secret', OWNER_EMAIL: OWNER, PORT: String(port) },
+  });
+  t.after(() => child.kill());
+  const ask = (host) =>
+    fetch(`http://${host}:${port}/api/contact`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+
+  let reply;
+  for (let i = 0; i < 50 && !reply; i += 1) {
+    reply = await ask('127.0.0.1').catch(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  }
+  assert.deepEqual(await reply.json(), { ok: false, code: 'invalid' });
+
+  const external = Object.values(networkInterfaces()).flat().find((net) => net.family === 'IPv4' && !net.internal);
+  if (external) await assert.rejects(ask(external.address), 'the service answers outside loopback');
+});
+
+test('missing variable stops the service by name', (t) => {
+  const cwd = bundleOutsideTheRepo(t);
+  const full = { RESEND_API_KEY: 're_secret', OWNER_EMAIL: OWNER };
+  for (const name of Object.keys(full)) {
+    for (const value of [undefined, '']) {
+      const { [name]: _omitted, ...rest } = full;
+      const env = value === undefined ? rest : { ...rest, [name]: value };
+      const { status, stdout, stderr } = spawnSync(process.execPath, ['contact.mjs'], { cwd, env, encoding: 'utf8', timeout: 10_000 });
+      assert.equal(status, 1, name);
+      assert.equal(stderr.trim(), `Missing environment variable: ${name}`);
+      assert.equal(stdout, '');
+    }
   }
 });
