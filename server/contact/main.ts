@@ -12,4 +12,8 @@ function required(name: string): string {
 const apiKey = required('RESEND_API_KEY');
 const ownerEmail = required('OWNER_EMAIL');
 
-createContactServer({ send: createResend(apiKey), limiter: createLimiter(), ownerEmail }).listen(Number(process.env.PORT ?? 8787), '127.0.0.1');
+const server = createContactServer({ send: createResend(apiKey), limiter: createLimiter(), ownerEmail });
+server.listen(Number(process.env.PORT ?? 8787), '127.0.0.1');
+
+// Every deploy restarts the service: briefs being sent finish first.
+process.once('SIGTERM', () => server.close(() => process.exit()));
