@@ -79,9 +79,9 @@ jobs:
           previous="$(readlink "$contact/current.mjs" || true)"
           if ! { use_service "$contact/$sha.mjs" && service_answers; }; then
             echo "The contact service did not answer. The site stays on the current release." >&2
-            [[ -z "$previous" ]] || use_service "$previous"
             # A release that never went live must not be a rollback target.
             [[ "$(readlink "$root/current")" == "$release" ]] || rm -rf "$release"
+            [[ -z "$previous" ]] || use_service "$previous"
             exit 1
           fi
 

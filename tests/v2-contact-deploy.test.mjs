@@ -301,6 +301,12 @@ test('workflow keeps the site when the new service does not answer', (t) => {
   assert.equal(vm.calls().match(/sudo systemctl restart brinu-contact/g).length, 2, 'the previous service is started again');
   assert.deepEqual(readdirSync(join(vm.root, 'releases')).sort(), ['a', 'b'], 'the failed release is no rollback target');
 
+  const denied = releasedSite(t, [{ sha: 'b', service: 'good' }, { sha: 'a' }]);
+  writeStub(denied.dir, 'sudo', 'exit 1');
+  assert.equal(deployCommit(denied, 'c', 'good').status, 1);
+  assert.deepEqual([denied.site(), denied.service()], ['b', 'b']);
+  assert.deepEqual(readdirSync(join(denied.root, 'releases')).sort(), ['a', 'b'], 'a refused restart leaves no release behind either');
+
   const first = releasedSite(t, [{ sha: 'a' }]);
   assert.equal(deployCommit(first, 'b', 'broken').status, 1);
   assert.equal(first.site(), 'a');
