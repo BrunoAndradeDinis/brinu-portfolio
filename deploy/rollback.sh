@@ -27,3 +27,11 @@ fi
 ln -sfn "$target" "$SITE_ROOT/current.tmp"
 mv -T "$SITE_ROOT/current.tmp" "$SITE_ROOT/current"
 echo "current -> $(basename "$target")"
+
+service="$SITE_ROOT/contact/$(basename "$target").mjs"
+if [[ -f "$service" ]]; then
+  ln -sfn "$service" "$SITE_ROOT/contact/current.tmp"
+  mv -T "$SITE_ROOT/contact/current.tmp" "$SITE_ROOT/contact/current.mjs"
+  sudo systemctl restart brinu-contact
+  echo "contact service -> $(basename "$target")"
+fi
