@@ -23,6 +23,7 @@ npm install          # instala as dependências
 npm run dev          # servidor local em http://localhost:4321
 npm run build        # gera o site estático em dist/
 npm run preview      # serve o build de dist/
+npm run build:contact  # empacota o serviço de contato em dist-contact/
 npm run check        # checagem de tipos do Astro
 npm test             # build + suíte completa (node:test + Playwright)
 ```
@@ -41,7 +42,8 @@ src/
   styles/       tokens.css e global.css
   utils/        motion, áudio, terminal do /whoami, telemetria do console
 public/         ícones, stickers, currículo em PDF
-apps-script/    relay do formulário de contato (Google Apps Script)
+server/contact/ serviço Node do formulário de contato (Resend)
+deploy/         Caddy, instalação da VM, serviço de contato e rollback
 tests/          testes unitários e e2e (*.test.mjs)
 ```
 
@@ -49,11 +51,13 @@ Todo conteúdo pessoal e profissional fica em `src/data/` e `src/i18n/dictionari
 
 ## Formulário de contato
 
-O formulário envia para um Web App do Google Apps Script (`apps-script/contact-relay.js`), cuja URL está em `src/data/contact-brief.ts`. Para trocar o destino, publique o script na sua conta Google e atualize essa URL.
+O formulário envia para `/api/contact`, no próprio domínio. O Caddy repassa ao serviço Node de `server/contact/`, que valida a proposta, aplica os limites de envio e manda dois e-mails pelo [Resend](https://resend.com): o aviso para `contato@brinu.xyz` e a confirmação para o visitante. Instalação e chave: [`deploy/README.md`](deploy/README.md#7-serviço-de-contato).
+
+O `npm run dev` não sobe esse serviço: localmente o formulário mostra o erro de envio e oferece o e-mail. O fluxo completo é coberto por `tests/v2-contact-*.test.mjs`; os testes de deploy precisam de Docker, e o do currículo, de `pdftotext`.
 
 ## Deploy
 
-O build gera HTML estático em `dist/`, publicável em qualquer host estático (Vercel, Netlify, Cloudflare Pages). O domínio de produção é `https://brinu.xyz`, definido em `site` no `astro.config.mjs`: dele saem as URLs canônicas, o `og:image` absoluto e o `sitemap.xml`. Ao trocar de domínio, atualize também `public/robots.txt`.
+O build gera HTML estático em `dist/`, publicável em qualquer host estático; só o formulário depende do serviço de contato. O domínio de produção é `https://brinu.xyz`, definido em `site` no `astro.config.mjs`: dele saem as URLs canônicas, o `og:image` absoluto e o `sitemap.xml`. Ao trocar de domínio, atualize também `public/robots.txt`.
 
 ## Licença
 

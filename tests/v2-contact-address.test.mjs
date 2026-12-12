@@ -96,3 +96,12 @@ test('domain address causes no horizontal overflow', async (t) => {
     await context.close();
   }
 });
+
+test('repository has no apps script reference', () => {
+  const leftovers = new RegExp([['apps', 'script'].join('-'), ['script', 'google'].join('\\.')].join('|'), 'i');
+  const tracked = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'src', 'tests', 'deploy', 'server', 'astro.config.mjs', 'README.md', '.github', 'public'], { cwd: ROOT, encoding: 'utf8' });
+  const files = tracked.trim().split('\n').filter((file) => existsSync(join(ROOT, file)));
+  assert.ok(files.length > 100);
+  for (const file of files) assert.doesNotMatch(`${file}\n${readFileSync(join(ROOT, file), 'latin1')}`, leftovers, file);
+  assert.equal(existsSync(join(ROOT, ['apps', 'script'].join('-'))), false);
+});
