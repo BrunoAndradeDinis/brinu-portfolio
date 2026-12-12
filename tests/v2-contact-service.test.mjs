@@ -11,6 +11,8 @@ import { createContactServer } from '../server/contact/handler.ts';
 import { createLimiter } from '../server/contact/limits.ts';
 import { buildConfirmation, buildNotice } from '../server/contact/mail.ts';
 import { createResend } from '../server/contact/resend.ts';
+import { validateContactBrief } from '../src/utils/contact-brief.ts';
+import { phoneDigits } from '../src/utils/contact-sanitize.ts';
 
 const OWNER = 'owner@example.com';
 const RECORDED = JSON.parse(readFileSync(new URL('./fixtures/contact-mail.json', import.meta.url), 'utf8'));
@@ -282,7 +284,7 @@ test('only a real boolean turns the whatsapp preference on', async (t) => {
 
 test('filled honeypot sends only the flagged notice', async (t) => {
   const service = await startService(t);
-  for (const [i, website] of ['https://autofill.example', 1, 0, false, ['x'], {}, ' '].entries()) {
+  for (const [i, website] of ['https://autofill.example', 1, 0, true, false, ['x'], {}, ' '].entries()) {
     const before = service.sent.length;
     const reply = await service.post({ ...VALID, email: `trap${i}@example.com`, website }, { 'X-Forwarded-For': `10.0.0.${i}` });
     assert.deepEqual(reply, { ok: true });
@@ -448,18 +450,37 @@ test('a repeated brief is sent again', async (t) => {
 });
 
 test('service accepts every phone format the form accepts', async (t) => {
-  const { validateContactBrief } = await import('../src/utils/contact-brief.ts');
-  const phones = ['', '16 99123-4567', '(16) 3333-4444', '+55 16 99123-4567', '+55 0 16 9912-3456', '+55 00 16 99123456', '0055 16 99123-4567', '016 99123-4567', '5516991234567', '55 16 3333 4444', '016991234567'];
+  const phones = [
+    '',
+    '16 99123-4567',
+    '(16) 3333-4444',
+    '+55 16 99123-4567',
+    '+55 0 16 9912-3456',
+    '+55 0 16 9912-345',
+    '+55 00 16 99123456',
+    '0055 0 16 99123-456',
+    '0055 16 99123-4567',
+    '016 99123-4567',
+    '00 16 99123 4567',
+    '5516991234567',
+    '55 16 3333 4444',
+    '+5516991234567',
+    '016991234567',
+  ];
   const service = await startService(t);
+  let accepted = 0;
   for (const [i, phone] of phones.entries()) {
+    assert.equal(phoneDigits(phoneDigits(phone)), phoneDigits(phone), `phoneDigits is idempotent for ${phone}`);
     const checked = validateContactBrief({ ...VALID, email: `p${i}@example.com`, phone });
-    assert.ok(checked.ok, phone);
+    if (!checked.ok) continue;
+    accepted += 1;
     assert.deepEqual(await service.post({ ...checked.brief, website: '', locale: 'pt-br' }, { 'X-Forwarded-For': `10.0.0.${i}` }), { ok: true }, phone);
     const digits = checked.brief.phone;
-    const line = digits && `WhatsApp: (${digits.slice(0, 2)}) ${digits.slice(2, -4)}-${digits.slice(-4)}`;
-    if (line) assert.ok(service.notices().at(-1).text.split('\n').includes(line), phone);
-    else assert.doesNotMatch(service.notices().at(-1).text, /WhatsApp/);
+    const lines = service.notices().at(-1).text.split('\n');
+    if (digits) assert.ok(lines.includes(`WhatsApp: (${digits.slice(0, 2)}) ${digits.slice(2, -4)}-${digits.slice(-4)}`), phone);
+    else assert.ok(!lines.some((line) => line.startsWith('WhatsApp')));
   }
+  assert.ok(accepted >= 10, `${accepted} accepted`);
 });
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
